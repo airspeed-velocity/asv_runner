@@ -700,7 +700,7 @@ class Benchmark:
         number of arguments required by setup, call, and teardown methods may
         increase if a setup cache is defined.
         """
-        # Check call syntax (number of arguments only...)
+        # Check every signature, even if an earlier one is invalid.
         ok = True
 
         if self._params:
@@ -710,22 +710,22 @@ class Benchmark:
         max_num_args = min_num_args
 
         if self.setup_cache_key is not None:
-            ok = ok and _check_num_args(
+            ok &= _check_num_args(
                 root, f"{self.name}: setup_cache", self._setup_cache, 0
             )
             max_num_args += 1
 
         for setup in self._setups:
-            ok = ok and _check_num_args(
+            ok &= _check_num_args(
                 root, f"{self.name}: setup", setup, min_num_args, max_num_args
             )
 
-        ok = ok and _check_num_args(
+        ok &= _check_num_args(
             root, f"{self.name}: call", self.func, min_num_args, max_num_args
         )
 
         for teardown in self._teardowns:
-            ok = ok and _check_num_args(
+            ok &= _check_num_args(
                 root,
                 f"{self.name}: teardown",
                 teardown,
