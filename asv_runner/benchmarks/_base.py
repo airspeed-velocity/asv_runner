@@ -159,7 +159,7 @@ def get_setup_cache_key(func):
     return f"{mname}:{inspect.getsourcelines(func)[1]}"
 
 
-def get_source_code(items):
+def get_source_code(items, pretty_source=None):
     """
     Extracts, concatenates, and dedents the source code of the given items.
 
@@ -168,15 +168,20 @@ def get_source_code(items):
     : An iterable of items, typically functions or methods, for which to extract the
     source code.
 
+    **pretty_source** (`str` or `None`)
+    : Source text shown in place of the first item's source. Later items keep
+    their own source, so setup snippets are still appended. Defaults to `None`,
+    which leaves every item unchanged.
+
     #### Returns
     **source_code** (`str`)
     : The concatenated and dedented source code of the items.
 
     #### Notes
-    The function retrieves the source code of each item. If the item has a
-    `pretty_source` attribute, it uses that as the source code. Otherwise, it
-    attempts to use the `inspect` module's `getsourcelines` function to extract
-    the source code.
+    If `pretty_source` is given, it is used as the source code of the first
+    item. Otherwise, if an item has a `pretty_source` attribute, it uses that as
+    the source code. Otherwise, it attempts to use the `inspect` module's
+    `getsourcelines` function to extract the source code.
 
     The function also adds class names to methods and properly indents the
     source code.  If the source code belongs to a method, the function retrieves
@@ -187,9 +192,11 @@ def get_source_code(items):
     sources = []
     prev_class_name = None
 
-    for func in items:
-        # custom source
-        if hasattr(func, "pretty_source"):
+    for index, func in enumerate(items):
+        # custom source: resolved override for the callable, else its own
+        if index == 0 and pretty_source is not None:
+            src = textwrap.dedent(pretty_source).lstrip()
+        elif hasattr(func, "pretty_source"):
             src = textwrap.dedent(func.pretty_source).lstrip()
         # original source
         else:
@@ -504,6 +511,9 @@ class Benchmark:
 
         **code** (`str`)
         : The source code of the function to be benchmarked and its setup methods.
+        The first string `pretty_source` in `attr_sources` (discovery passes the
+        callable, then the instance, then the module) replaces the function's
+        source; non-string values are skipped and setup source is still appended.
 
         **version** (`str`)
         : A version string derived from a hash of the code.
@@ -540,7 +550,17 @@ class Benchmark:
         self.setup_cache_key = get_setup_cache_key(self._setup_cache)
         self.setup_cache_timeout = _get_first_attr([self._setup_cache], "timeout", None)
         self.timeout = _get_first_attr(attr_sources, "timeout", None)
-        self.code = get_source_code([self.func] + self._setups + [self._setup_cache])
+        # The first str wins and replaces only the callable's source.
+        pretty_source = None
+        for source in attr_sources:
+            value = getattr(source, "pretty_source", None)
+            if isinstance(value, str):
+                pretty_source = value
+                break
+        self.code = get_source_code(
+            [self.func] + self._setups + [self._setup_cache],
+            pretty_source=pretty_source,
+        )
         # Primary version: SHA-256 of source text (backwards compatible with asv
         # tests and historical result keys). Token-stable fingerprint is an
         # alternate identity for tooling/backfill (cosmetic edits share token hash).
