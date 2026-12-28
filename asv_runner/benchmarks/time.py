@@ -62,7 +62,11 @@ class TimeBenchmark(Benchmark):
 
     **number** (`int`)
     : The argument to `timeit.timeit`, specifying the number of executions of
-    the setup statement.
+    the timed statement per sample.
+
+    **setup_scope** (`str`)
+    : Run setup and teardown per timed call (`"call"`, the default) or per
+    sample (`"sample"`).
 
     **sample_time** (`float`)
     : The target time for each sample.
@@ -112,6 +116,9 @@ class TimeBenchmark(Benchmark):
         self.repeat = _get_first_attr(self._attr_sources, "repeat", 0)
         self.min_run_count = _get_first_attr(self._attr_sources, "min_run_count", 2)
         self.number = int(_get_first_attr(self._attr_sources, "number", 0))
+        self.setup_scope = _get_first_attr(self._attr_sources, "setup_scope", "call")
+        if self.setup_scope not in ("call", "sample"):
+            raise ValueError("setup_scope must be 'call' or 'sample'")
         self.sample_time = _get_first_attr(self._attr_sources, "sample_time", 0.01)
         self.warmup_time = _get_first_attr(self._attr_sources, "warmup_time", -1)
         self.timer = _get_first_attr(self._attr_sources, "timer", wall_timer)
@@ -211,15 +218,11 @@ class TimeBenchmark(Benchmark):
         max_time = float(max_time)
 
         number = self.number
-        # timeit(number=N) runs setup once, then the stmt N times: setup
-        # (via redo_setup) is per sample, never between the inner calls.
-        # With setup hooks present every timed call must observe freshly
-        # set-up state (asv#966): auto number resolves to 1 under plain
-        # timeit, and an explicit number > 1 batches through
-        # _SetupInterleavedTimer (setup between calls, calls timed
-        # individually). Without setup hooks, plain timeit batching is
-        # unchanged.
-        isolate = self._setups and self._setup_isolates_timed_calls
+        isolate = (
+            self._setups
+            and self._setup_isolates_timed_calls
+            and self.setup_scope == "call"
+        )
         if isolate and number == 0:
             number = 1
         if isolate and number > 1:
@@ -276,9 +279,8 @@ class TimeBenchmark(Benchmark):
 
         **number** (`int`)
         : The number of executions of the timed statement per sample
-        (``timeit``'s ``number``). Without setup hooks, setup runs once
-        per sample; with setup hooks the timer re-runs setup before
-        every execution and only the executions are timed.
+        (``timeit``'s ``number``). The selected setup scope controls when
+        setup and teardown run. Only the executions are timed.
 
         **min_run_count** (`int`)
         : The minimum number of runs required for the benchmark.
@@ -305,6 +307,7 @@ class TimeBenchmark(Benchmark):
         count or when the `too_slow` function indicates to stop.
         """
         sample_time = self.sample_time
+        sample_setup = self.setup_scope == "sample"
         start_time = wall_timer()
         run_count = 0
 
@@ -326,7 +329,8 @@ class TimeBenchmark(Benchmark):
             # lead to too small number being selected.
             number = 1
             while True:
-                self._redo_setup_next = False
+                if not sample_setup:
+                    self._redo_setup_next = False
                 start = wall_timer()
                 timing = timer.timeit(number)
                 wall_time = wall_timer() - start
@@ -348,7 +352,7 @@ class TimeBenchmark(Benchmark):
         elif warmup_time > 0:
             # Warmup
             while True:
-                if not self._setups:
+                if not self._setups and not sample_setup:
                     # Skipping redo_setup keeps warmup cheap; with setup
                     # hooks present, warmup must observe the same
                     # freshly-set-up state as the measurement loop below

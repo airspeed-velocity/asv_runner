@@ -28,6 +28,29 @@ development/benchmark_plugins
 CHANGELOG
 ```
 
+## Reusing setup in timing benchmarks
+
+Timing benchmarks run setup and teardown for each timed call by default
+(`setup_scope = "call"`). For a benchmark whose timed calls leave the
+prepared state reusable, set `setup_scope = "sample"` on its function,
+class, or module:
+
+```python
+class Suite:
+    setup_scope = "sample"
+    number = 100
+
+    def setup(self):
+        self.values = tuple(range(1000))
+
+    def time_sum(self):
+        sum(self.values)
+```
+
+This runs setup once for each sample, times all calls in the sample, then
+runs teardown. Warmup and automatic calibration use the same scope. Setup
+and teardown are excluded from the reported time.
+
 ## Indices and tables
 
 - [](genindex)
