@@ -6,6 +6,7 @@
 import os
 import sys
 import unittest
+from unittest.mock import patch
 
 _ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 if _ROOT not in sys.path:
@@ -122,6 +123,71 @@ class TestSetupBeforeEachTimedCall(unittest.TestCase):
         result = b.run()
         self.assertGreater(result["number"], 1)
         self.assertGreaterEqual(len(result["samples"]), 1)
+
+
+class TestSampleSetupScope(unittest.TestCase):
+    class Suite:
+        number = 3
+        repeat = 2
+        rounds = 1
+        warmup_time = 1
+        sample_time = 3
+
+        def __init__(self):
+            self.clock = 0
+            self.events = []
+
+        def timer(self):
+            return self.clock
+
+        def setup(self):
+            self.events.append("setup")
+            self.clock += 100
+
+        def time_read(self):
+            self.events.append("call")
+            self.clock += 1
+
+        def teardown(self):
+            self.events.append("teardown")
+            self.clock += 100
+
+        time_read.setup_scope = "sample"
+
+    def _run_suite(self, suite):
+        benchmark = _make_benchmark(suite, "time_read")
+        with patch("asv_runner.benchmarks.time.wall_timer", suite.timer):
+            result = benchmark.run()
+        benchmark.do_teardown()
+        return result
+
+    def test_sample_setup_scope_batches_warmup_and_measurements(self):
+        suite = self.Suite()
+        result = self._run_suite(suite)
+
+        self.assertEqual(result, {"number": 3, "samples": [1.0, 1.0]})
+        self.assertEqual(
+            suite.events, ["setup", "call", "call", "call", "teardown"] * 3
+        )
+
+    def test_sample_setup_scope_repeats_setup_during_auto_calibration(self):
+        suite = self.Suite()
+        suite.number = 0
+        suite.warmup_time = 0
+        result = self._run_suite(suite)
+
+        self.assertEqual(result, {"number": 3, "samples": [1.0, 1.0]})
+        self.assertEqual(
+            suite.events,
+            ["setup", "call", "teardown"]
+            + ["setup", "call", "call", "call", "teardown"] * 3,
+        )
+
+    def test_invalid_setup_scope(self):
+        suite = self.Suite()
+        suite.setup_scope = "invalid"
+        with self.assertRaisesRegex(ValueError, "setup_scope"):
+            TimeBenchmark("Suite.time_read", suite.time_read, [suite])
 
 
 if __name__ == "__main__":
