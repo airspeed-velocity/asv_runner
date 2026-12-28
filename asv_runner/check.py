@@ -26,7 +26,8 @@ def _check(args):
     update_sys_path(benchmark_dir)
 
     ok = True
+    # Check every benchmark so one error does not hide the rest.
     for benchmark in disc_benchmarks(benchmark_dir):
-        ok = ok and benchmark.check(benchmark_dir)
+        ok &= benchmark.check(benchmark_dir)
 
     sys.exit(0 if ok else 1)
